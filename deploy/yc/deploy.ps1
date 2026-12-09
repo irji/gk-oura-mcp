@@ -23,18 +23,20 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-# 1. Stage package.json + yc.js + src/ (ESM needs package.json's "type": "module" inside the zip).
+# 1. Stage package.json + the entry point + src/ (ESM needs package.json's "type": "module" inside the zip).
+# The YC entrypoint is "yc.handler", so src\yc.js must land at the zip root as yc.js.
 $staging = Join-Path $env:TEMP "gk-oura-mcp-yc"
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 New-Item -ItemType Directory -Path $staging | Out-Null
-Copy-Item package.json, yc.js -Destination $staging
+Copy-Item package.json -Destination $staging
 Copy-Item src -Destination $staging -Recurse
+Copy-Item src\yc.js -Destination (Join-Path $staging "yc.js")
 $zip = Join-Path (Get-Location) "function.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip
 Write-Host "Packed $zip"
 
-# 2. Create the function (tolerate already-exists).
+# 2. Create the function (already-exists is tolerated on purpose).
 yc serverless function create --name $FunctionName 2>$null
 
 # 3. Publish a new version. concurrency=1 keeps token rotation single-writer per instance.
@@ -48,6 +50,7 @@ yc serverless function version create `
   --concurrency 1 `
   --service-account-id $ServiceAccountId `
   --environment "OURA_CLIENT_ID=$ClientId,OURA_CLIENT_SECRET=$ClientSecret,MCP_SECRET=$McpSecret,STATE_BUCKET=$Bucket,STATE_OBJECT=$StateObject"
+if ($LASTEXITCODE -ne 0) { throw "yc serverless function version create failed (exit $LASTEXITCODE)" }
 
 $functionId = (yc serverless function get --name $FunctionName --format json | ConvertFrom-Json).id
 $spec = (Get-Content "deploy\yc\api-gateway.yaml" -Raw).Replace("__FUNCTION_ID__", $functionId).Replace("__SA_ID__", $ServiceAccountId)
@@ -56,12 +59,16 @@ $spec = (Get-Content "deploy\yc\api-gateway.yaml" -Raw).Replace("__FUNCTION_ID__
 $specPath = Join-Path $staging "api-gateway.yaml"
 Set-Content -Path $specPath -Value $spec
 yc serverless api-gateway create --name $GatewayName --spec $specPath 2>$null
-if ($LASTEXITCODE -ne 0) { yc serverless api-gateway update --name $GatewayName --spec $specPath }
+if ($LASTEXITCODE -ne 0) {
+  yc serverless api-gateway update --name $GatewayName --spec $specPath
+  if ($LASTEXITCODE -ne 0) { throw "yc serverless api-gateway update failed (exit $LASTEXITCODE)" }
+}
 $gateway = yc serverless api-gateway get --name $GatewayName --format json | ConvertFrom-Json
 $domain = $gateway.domain
 
 Set-Content -Path $specPath -Value $spec.Replace("__GATEWAY_DOMAIN__", $domain)
-yc serverless api-gateway update --name $GatewayName --spec $specPath | Out-Null
+yc serverless api-gateway update --name $GatewayName --spec $specPath
+if ($LASTEXITCODE -ne 0) { throw "yc serverless api-gateway update failed (exit $LASTEXITCODE)" }
 
 Write-Host ""
 Write-Host "Done. MCP URL:       https://$domain/$McpSecret/mcp"

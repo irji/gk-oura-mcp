@@ -134,3 +134,27 @@ test("durableKv maps storage to the KV contract", async () => {
   assert.deepEqual(r.value, { a: 1 });
   assert.equal(r.etag, 1);
 });
+
+test("durableKv adopts the legacy tokens key so existing Cloudflare logins survive", async () => {
+  const backing = new Map();
+  backing.set("tokens", { accessToken: "old", refreshToken: "or", expiresAt: NOW + 9e6 });
+  backing.set("state:st", NOW + 60_000);
+  const storage = {
+    async get(k) {
+      return backing.get(k);
+    },
+    async put(k, v) {
+      backing.set(k, structuredClone(v));
+    },
+    async delete(k) {
+      backing.delete(k);
+    },
+  };
+  const kv = durableKv({ storage });
+  const r = await kv.read();
+  assert.equal(r.found, true);
+  assert.deepEqual(r.value, { states: {}, tokens: { accessToken: "old", refreshToken: "or", expiresAt: NOW + 9e6 } });
+  // The adopted legacy value persists under the new single "state" key.
+  assert.deepEqual(await kv.write({ ...r.value, states: { st: NOW + 60_000 } }, r.etag), { ok: true });
+  assert.deepEqual(backing.get("state"), { states: { st: NOW + 60_000 }, tokens: { accessToken: "old", refreshToken: "or", expiresAt: NOW + 9e6 } });
+});

@@ -37,6 +37,7 @@ gcloud functions deploy $FunctionName `
   --allow-unauthenticated `
   --set-build-env-vars="GOOGLE_FUNCTION_SOURCE=src/gcp.js" `
   --set-env-vars="OURA_CLIENT_ID=$ClientId,OURA_CLIENT_SECRET=$ClientSecret,MCP_SECRET=$McpSecret,GCS_BUCKET=$GcsBucket,GCS_OBJECT=$GcsObject"
+if ($LASTEXITCODE -ne 0) { throw "gcloud functions deploy failed (exit $LASTEXITCODE)" }
 
 Write-Host ""
 Write-Host "Done. MCP URL:       $url/$McpSecret/mcp"

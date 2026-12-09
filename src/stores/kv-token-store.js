@@ -142,7 +142,14 @@ export function createKvTokenStore(kv, env, opts = {}) {
 export function durableKv(ctx) {
   return {
     async read() {
-      const value = await ctx.storage.get("state");
+      let value = await ctx.storage.get("state");
+      if (value == null) {
+        // Pre-refactor layout: tokens under "tokens", per-state keys "state:<state>".
+        // Adopt the legacy tokens once so existing deployments keep working after upgrade;
+        // the next write persists everything under the single "state" key.
+        const legacyTokens = await ctx.storage.get("tokens");
+        if (legacyTokens) value = { states: {}, tokens: legacyTokens };
+      }
       return value == null ? { found: false, value: null, etag: null } : { found: true, value, etag: 1 };
     },
     async write(value) {
