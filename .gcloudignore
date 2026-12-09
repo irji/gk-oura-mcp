@@ -1,0 +1,13 @@
+# Files not needed by the Cloud Functions build.
+.git/
+.superpowers/
+.worktrees/
+node_modules/
+test/
+docs/
+assets/
+deploy/
+wrangler.jsonc
+.dev.vars
+.dev.vars.example
+function.zip

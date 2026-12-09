@@ -147,6 +147,43 @@ https://<your-worker-host>/<MCP_SECRET>/mcp
 
 That is it. Start a new chat and ask about your sleep. 🎉
 
+## 🌍 Deploy anywhere (Yandex Cloud / Google Cloud)
+
+The server is one small HTTP service plus one JSON state file, so it runs on other serverless platforms too. The same URL scheme (`/<MCP_SECRET>/mcp`, `/<MCP_SECRET>/login`, `/callback`, `/health`) works everywhere.
+
+| Variable | Cloudflare | Yandex Cloud Functions | Google Cloud Functions gen2 |
+|---|---|---|---|
+| `OURA_CLIENT_ID`, `OURA_CLIENT_SECRET` | secret | env var | env var |
+| `MCP_SECRET` | secret | env var | env var |
+| `OURA_TOKENS_B64` (optional token seed) | secret | env var | env var |
+| State (rotating OAuth tokens) | Durable Object | Object Storage bucket (`STATE_BUCKET`, `STATE_OBJECT`) | Cloud Storage bucket (`GCS_BUCKET`, `GCS_OBJECT`) |
+| Public entry | Worker URL | API Gateway domain | Function URL |
+
+**Yandex Cloud Functions** (runtime `nodejs22`, published through API Gateway):
+
+```powershell
+# one-time: bucket + service account with storage.uploader on it
+yc storage bucket create --name <bucket>
+yc iam service-account create --name oura-mcp
+yc storage bucket update --name <bucket> --grant sa-<service-account-id>,storage.uploader
+
+.\deploy\yc\deploy.ps1 -Bucket <bucket> -ServiceAccountId <service-account-id> `
+  -ClientId <id> -ClientSecret <secret> -McpSecret <long-random>
+```
+
+The script packs the function (`concurrency=1`, so token rotation stays single-writer per instance), creates the API Gateway and prints all three URLs. Register the printed `https://<gateway-domain>/callback` as a redirect URI in your Oura app, then open the login URL once.
+
+**Google Cloud Functions gen2** (Node.js 22, zero dependencies):
+
+```powershell
+gcloud storage buckets create gs://<bucket> --location=europe-west1
+.\deploy\gcp\deploy.ps1 -GcsBucket <bucket> -ClientId <id> -ClientSecret <secret> -McpSecret <long-random>
+```
+
+Then grant `roles/storage.objectAdmin` on the bucket to the function's runtime service account (the command is printed) and register the printed `.../callback` redirect URI in your Oura app.
+
+Tokens rotate automatically and live in one JSON object in the bucket; a stale or broken state is fixed by deleting the state object (or `gs://<bucket>/oura-mcp-state.json`) and opening the login URL again.
+
 ## 🛡️ Security model
 
 | | |

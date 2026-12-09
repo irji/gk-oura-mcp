@@ -1,0 +1,22 @@
+openapi: 3.0.0
+info:
+  title: gk-oura-mcp
+  version: 1.0.0
+# __GATEWAY_DOMAIN__ is replaced by deploy/yc/deploy.ps1 once the gateway domain is known.
+servers:
+  - url: https://__GATEWAY_DOMAIN__
+paths:
+  /{proxy+}:
+    x-yc-apigateway-any-method:
+      parameters:
+        - name: proxy
+          in: path
+          required: true
+          description: "Everything after / — e.g. <MCP_SECRET>/mcp, <MCP_SECRET>/login, health"
+          schema:
+            type: string
+      x-yc-apigateway-integration:
+        type: cloud_functions
+        function_id: __FUNCTION_ID__
+        service_account_id: __SA_ID__
+        payload_format_version: "0.1"
